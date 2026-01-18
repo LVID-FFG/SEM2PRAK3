@@ -1,0 +1,53 @@
+{
+  "server": {
+    "host": "127.0.0.1",
+    "port": 5140
+  },
+  "agent": {
+    "id": "agent-ubuntu-01"
+  },
+  "storage": {
+    "storage_dir": "./local_storage/",
+    "state_file": "./agent_state.json"
+  },
+  "sources": [
+    {
+      "path": "/var/log/syslog",
+      "type": "syslog"
+    },
+    {
+      "path": "/var/log/auth.log",
+      "type": "auth"
+    },
+    {
+      "path": "/var/log/audit/audit.log",
+      "type": "auditd"
+    }
+  ],
+  "bash_users": ["vboxuser"],
+  "filter_groups": [
+    {
+      "group_logic": "or",
+      "rules": [
+        {
+          "field": "severity",
+          "operator": "!=",
+          "value": "low"
+        }
+      ]
+    }
+  ],
+  "buffer": {
+    "size": 1000
+  },
+  "send_interval": 3,
+  "batch_size": 50,
+  "retry_interval": 3,
+  "connection_check_interval": 1,
+  "daemon_mode": false,
+  "logging": {
+    "log_dir": "/var/log/siem_agent/",
+    "max_size_mb": 10,
+    "max_files": 5
+  }
+}
