@@ -13,12 +13,13 @@
 
 using json = nlohmann::json;
 using namespace std;
+
 class NoSQLDatabase {
 private:
     string dbName;
     string collectionName;
     string filePath; // Путь к файлу коллекции
-    vector<json> documents;
+    unordered_map<size_t, json> documents; // Храним документы в хешмапе по ID
     size_t nextId; // Следующий ID для документа
     IndexManager indexManager;
 
@@ -42,11 +43,16 @@ public:
     ~NoSQLDatabase();
 
     // Основные операции
-    string createIndex(const string& field_name, int degree = 3);
+    string createIndex(const string& field_name, int degree = 20);
     string insert(const string& jsonStr);
     string find(const string& jsonCondition);
     string remove(const string& jsonCondition);
 
     void save();
     void load();
+    
+    // Вспомогательные методы для работы с хешмапой
+    size_t getDocumentCount() const { return documents.size(); }
+    bool documentExists(size_t id) const { return documents.find(id) != documents.end(); }
+    const json* getDocument(size_t id) const;
 };

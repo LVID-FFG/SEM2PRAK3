@@ -15,9 +15,14 @@ size_t NoSQLDatabase::generateId() {
 void NoSQLDatabase::saveToDisk() {
     ofstream file(filePath);
     if (file.is_open()) {
-        json j_docs = documents;
+        // Конвертируем хешмапу в вектор JSON для сохранения
+        json j_docs = json::array();
+        for (const auto& [id, doc] : documents) {
+            j_docs.push_back(doc);
+        }
         file << j_docs.dump(4);
-        cout << "[СУБД] Документы сохранены в " << filePath << endl;
+        cout << "[СУБД] Документы сохранены в " << filePath 
+             << " (всего: " << documents.size() << ")" << endl;
     } else {
         throw runtime_error("Не удалось открыть файл для записи: " + filePath);
     }
@@ -28,29 +33,50 @@ void NoSQLDatabase::loadFromDisk() {
     if (file.is_open()) {
         json j_loaded;
         file >> j_loaded;
+        
+        documents.clear(); // Очищаем хешмапу
+        nextId = 0;
+        
         if (j_loaded.is_array()) {
-            documents = j_loaded.get<vector<json>>();
-            nextId = 0;
-            for (const auto& doc : documents) {
+            for (const auto& doc : j_loaded) {
                 if (doc.contains("_id") && doc["_id"].is_number_unsigned()) {
                     size_t id = doc["_id"];
+                    documents[id] = doc; // Сохраняем в хешмапу по ID
+                    
                     if (id >= nextId) {
                         nextId = id + 1;
                     }
+                } else {
+                    // Если у документа нет ID, генерируем новый
+                    size_t id = generateId();
+                    json new_doc = doc;
+                    new_doc["_id"] = id;
+                    documents[id] = new_doc;
                 }
             }
         } else {
-            // Если файл пуст или не содержит массив, инициализируем пустой массив
+            // Если файл пуст или не содержит массив, инициализируем пустую хешмапу
             documents.clear();
             nextId = 0;
         }
-        cout << "[СУБД] Документы загружены из " << filePath << ", nextId = " << nextId << endl;
+        
+        cout << "[СУБД] Документы загружены из " << filePath 
+             << ", загружено: " << documents.size() 
+             << ", nextId = " << nextId << endl;
     } else {
-        // Если файл не существует, инициализируем пустой массив
+        // Если файл не существует, инициализируем пустую хешмапу
         documents.clear();
         nextId = 0;
         cout << "[СУБД] Файл " << filePath << " не найден, создаём новую коллекцию." << endl;
     }
+}
+
+const json* NoSQLDatabase::getDocument(size_t id) const {
+    auto it = documents.find(id);
+    if (it != documents.end()) {
+        return &(it->second);
+    }
+    return nullptr;
 }
 
 bool NoSQLDatabase::matchesCondition(const json& doc, const json& condition) const {
@@ -170,14 +196,12 @@ vector<json> NoSQLDatabase::findDocumentsInternal(const json& condition) const {
                     cout << "[ИНДЕКС] Используется B-дерево индекс для поля '" << key << "' = '" << value_str << "' (найдено " << doc_ids.size() << " ID)" << endl;
                     
                     for (size_t doc_id : doc_ids) {
-                        // Ищем документ по ID
-                        for (const auto& doc : documents) {
-                            if (doc.contains("_id") && doc["_id"] == doc_id) {
-                                // Проверяем полное условие на случай ложных срабатываний
-                                if (matchesCondition(doc, condition)) {
-                                    results.push_back(doc);
-                                }
-                                break;
+                        // Ищем документ в хешмапе по ID
+                        auto it = documents.find(doc_id);
+                        if (it != documents.end()) {
+                            // Проверяем полное условие на случай ложных срабатываний
+                            if (matchesCondition(it->second, condition)) {
+                                results.push_back(it->second);
                             }
                         }
                     }
@@ -200,11 +224,9 @@ vector<json> NoSQLDatabase::findDocumentsInternal(const json& condition) const {
                               << "' $eq '" << value_str << "' (найдено " << doc_ids.size() << " ID)" << endl;
                     
                     for (size_t doc_id : doc_ids) {
-                        for (const auto& doc : documents) {
-                            if (doc.contains("_id") && doc["_id"] == doc_id && matchesCondition(doc, condition)) {
-                                results.push_back(doc);
-                                break;
-                            }
+                        auto it = documents.find(doc_id);
+                        if (it != documents.end() && matchesCondition(it->second, condition)) {
+                            results.push_back(it->second);
                         }
                     }
                     return results;
@@ -213,9 +235,9 @@ vector<json> NoSQLDatabase::findDocumentsInternal(const json& condition) const {
         }
     }
     
-    // Если индекс не сработал, делаем полное сканирование
-    cout << "[ИНДЕКС] Индекс не использован, полное сканирование" << endl;
-    for (const auto& doc : documents) {
+    // Если индекс не сработал, делаем полное сканирование хешмапы
+    cout << "[ИНДЕКС] Индекс не использован, полное сканирование (" << documents.size() << " документов)" << endl;
+    for (const auto& [id, doc] : documents) {
         if (matchesCondition(doc, condition)) {
             results.push_back(doc);
         }
@@ -224,7 +246,9 @@ vector<json> NoSQLDatabase::findDocumentsInternal(const json& condition) const {
     return results;
 }
 
-NoSQLDatabase::NoSQLDatabase(const string& name, const string& coll_name) : dbName(name), collectionName(coll_name), indexManager(name) {
+NoSQLDatabase::NoSQLDatabase(const string& name, const string& coll_name) 
+    : dbName(name), collectionName(coll_name), indexManager(name) {
+    
     // Создаём директорию базы данных
     system(("mkdir -p " + dbName).c_str());
     filePath = dbName + "/" + collectionName + ".json";
@@ -232,12 +256,12 @@ NoSQLDatabase::NoSQLDatabase(const string& name, const string& coll_name) : dbNa
     load(); // Загружаем при инициализации
     
     // Автоматически создаем индексы для основных полей
-    if (documents.size() > 0) {
+    if (!documents.empty()) {
         cout << "[СУБД] Автоматическое создание индексов для основных полей..." << endl;
         
         // Собираем все поля из документов
         set<string> all_fields;
-        for (const auto& doc : documents) {
+        for (const auto& [id, doc] : documents) {
             for (auto& [key, value] : doc.items()) {
                 if (shouldAutoIndexField(key)) {
                     all_fields.insert(key);
@@ -253,11 +277,9 @@ NoSQLDatabase::NoSQLDatabase(const string& name, const string& coll_name) : dbNa
                 
                 // Построим индекс на основе существующих документов
                 int indexed_count = 0;
-                for (size_t i = 0; i < documents.size(); i++) {
-                    const auto& doc = documents[i];
+                for (const auto& [doc_id, doc] : documents) {
                     if (doc.contains(field)) {
-                        size_t doc_id = doc.contains("_id") ? doc["_id"].get<size_t>() : i;
-                        
+                        // Получаем значение поля как строку
                         string value_str;
                         const auto& field_value = doc[field];
                         
@@ -309,12 +331,8 @@ string NoSQLDatabase::createIndex(const string& field_name, int degree) {
         
         // Построим индекс на основе существующих документов
         int indexed_count = 0;
-        for (size_t i = 0; i < documents.size(); i++) {
-            const auto& doc = documents[i];
+        for (const auto& [doc_id, doc] : documents) {
             if (doc.contains(field_name)) {
-                // Получаем ID документа
-                size_t doc_id = doc.contains("_id") ? doc["_id"].get<size_t>() : i;
-                
                 // Получаем значение поля как строку
                 string value_str;
                 const auto& field_value = doc[field_name];
@@ -362,7 +380,8 @@ string NoSQLDatabase::insert(const string& jsonStr) {
         size_t id = generateId();
         new_doc["_id"] = id; // Добавляем ID в документ
 
-        documents.push_back(new_doc);
+        // Вставляем документ в хешмапу
+        documents[id] = new_doc;
 
         // Автоматически создаем индексы для новых полей, если нужно
         for (auto& [field_name, _] : new_doc.items()) {
@@ -464,10 +483,8 @@ string NoSQLDatabase::remove(const string& jsonCondition) {
                 }
             }
             
-            // Найти и удалить из вектора документов
-            auto it = find_if(documents.begin(), documents.end(), [id_to_remove](const json& doc) { return doc["_id"] == id_to_remove; });
-            if (it != documents.end()) {
-                documents.erase(it);
+            // Удаляем из хешмапы
+            if (documents.erase(id_to_remove) > 0) {
                 count++;
             }
         }
@@ -485,6 +502,7 @@ void NoSQLDatabase::save() {
     try {
         saveToDisk();
         indexManager.saveAllIndexes();
+        cout << "[СУБД] База данных сохранена: " << documents.size() << " документов" << endl;
     } catch (const exception& e) {
         cerr << "Ошибка сохранения БД " << dbName << "/" << collectionName << ": " << e.what() << endl;
     }
@@ -494,6 +512,7 @@ void NoSQLDatabase::load() {
     try {
         loadFromDisk();
         indexManager.loadAllIndexes();
+        cout << "[СУБД] База данных загружена: " << documents.size() << " документов" << endl;
     } catch (const exception& e) {
         cerr << "Ошибка загрузки БД " << dbName << "/" << collectionName << ": " << e.what() << endl;
     }

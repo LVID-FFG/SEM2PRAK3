@@ -24,15 +24,118 @@
       "type": "auditd"
     }
   ],
-  "bash_users": ["vboxuser"],
+  "bash_users": ["vboxuser", "root"],
   "filter_groups": [
     {
       "group_logic": "or",
+      "action": "allow",
       "rules": [
         {
+          "field": "event_type",
+          "operator": "in",
+          "value": "sudo_command,privilege_escalation,sudo"
+        },
+        {
+          "field": "command",
+          "operator": "contains",
+          "value": "sudo"
+        },
+        {
+          "field": "raw_log",
+          "operator": "contains",
+          "value": "sudo:"
+        },
+        
+        {
+          "field": "event_type",
+          "operator": "in",
+          "value": "login_failure,login_success,authentication,user_management,password_change"
+        },
+        {
           "field": "severity",
-          "operator": "!=",
+          "operator": "==",
+          "value": "high"
+        },
+        
+        {
+          "field": "event_type",
+          "operator": "in",
+          "value": "command_execution,file_deletion,remote_access,network_download,privilege_escalation"
+        },
+        {
+          "field": "command",
+          "operator": "contains",
+          "value": "rm,shred,dd,passwd,chpasswd,usermod,ssh,scp,wget,curl,su,doas"
+        },
+        
+        {
+          "field": "event_type",
+          "operator": "in",
+          "value": "network_connection,network_activity,remote_access"
+        },
+        
+        {
+          "field": "event_type",
+          "operator": "in",
+          "value": "service_change,configuration_change,permission_change"
+        },
+        
+        {
+          "field": "severity",
+          "operator": "in",
+          "value": "critical,high,medium"
+        },
+        {
+          "field": "raw_log",
+          "operator": "contains",
+          "value": "error,failed,denied,warning,alert,critical,fatal"
+        },
+        
+        {
+          "field": "user",
+          "operator": "in",
+          "value": "root,vboxuser"
+        },
+        
+        {
+          "field": "process",
+          "operator": "in",
+          "value": "sudo,sshd,auditd,su,login"
+        }
+      ]
+    },
+    {
+      "group_logic": "or",
+      "action": "deny",
+      "rules": [
+        {
+          "field": "event_type",
+          "operator": "in",
+          "value": "system_message,kernel_message,process_activity,file_access,network_inspection"
+        },
+        
+        {
+          "field": "severity",
+          "operator": "==",
           "value": "low"
+        },
+        
+        {
+          "field": "raw_log",
+          "operator": "contains",
+          "value": "Started,Stopped,listening on,Listening on,accepted connection,Connection closed"
+        },
+        
+        {
+          "field": "raw_log",
+          "operator": "contains",
+          "value": "CRON,cron,Session opened,Session closed,Accepted publickey"
+        },
+        
+        {
+          "field": "raw_log",
+          "operator": "contains",
+          "value": "systemd,dbus,NetworkManager,wpa_supplicant,avahi,bluetooth"
         }
       ]
     }
